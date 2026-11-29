@@ -1,5 +1,5 @@
 # octo-managed — reasserted by 'octo callback install commit-email-guard'; change it in octo, not here.
-# octo revision 13 — an older octo never overwrites a higher revision.
+# octo revision 14 — an older octo never overwrites a higher revision.
 #
 # DO NOT EDIT. octo writes this file from infra-checks' buildCommitEmailGuardWorkflow and
 # overwrites it in full; `infra-checks repo check` (guard-commit-email-ci) reports a copy that
@@ -106,9 +106,9 @@ jobs:
           toolchain: false   # the guard runs no pnpm: no manifest to fetch
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        timeout-minutes: 5   # Node 22
+        timeout-minutes: 5   # Node 26
         with:
-          node-version: 22
+          node-version: 26
 
       - name: Judge the pushed commits' emails
         uses: ./_ci/github-actions/actions/commit-email-guard
