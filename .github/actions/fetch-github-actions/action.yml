@@ -36,7 +36,9 @@ description: >-
   @cloudstashhq/toolchain's latest release (and its pnpm-cooldown.json beside it, when the release
   ships one: setup-node-pnpm's minimum release age; and its bootstrap.json, when the release ships
   one: every bootstrap release, which infra-checks reads there, in the same job, in place of its
-  bundled copy), at $RUNNER_TEMP/cloudstash-toolchain/pnpm.json (outside
+  bundled copy; and its node.json, when the release ships one: the vetted Node, which
+  setup-node-pnpm sets up there, in the same job, when the workflow names no Node version), at
+  $RUNNER_TEMP/cloudstash-toolchain/pnpm.json (outside
   the workspace, so no checkout can supply it, and cleared at the start of every run), where
   setup-node-pnpm (which holds no credential) reads it in a later step of the same job, in a repo
   that pins no packageManager; the toolchain-manifest output carries it to any other job. It runs
@@ -45,7 +47,7 @@ description: >-
   only: npm packs it from a scratch directory with the default and the @cloudstashhq registry both
   set to npm-shared and a user config of its own, holding the token, deleted straight after. Only
   package/pnpm.json is taken, and only from @cloudstashhq/toolchain at an X.Y.Z, as exactly one
-  JSON object, with the other two beside it as they are, for their readers to judge. The runner needs npm on PATH for it (GitHub-hosted runners have it). Its failure is a
+  JSON object, with the others beside it as they are, for their readers to judge. The runner needs npm on PATH for it (GitHub-hosted runners have it). Its failure is a
   warning and toolchain-ready: false: it never changes ready, the alarm or required, and
   setup-node-pnpm then fails in an unpinned repo, naming the cause.
 

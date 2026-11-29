@@ -109,7 +109,9 @@ is_leader() {
 # beside it when the release ships one (the minimum release age setup-node-pnpm holds the manifest
 # to; it falls back without one), and package/bootstrap.json beside them when the release ships one
 # (every bootstrap release by its bytes, which infra-checks reads there in a later step of this job
-# in place of its bundled copy, so it sees releases newer than itself). Writes toolchain-ready, and when
+# in place of its bundled copy, so it sees releases newer than itself), and package/node.json beside
+# them when the release ships one (the vetted Node, which setup-node-pnpm sets up in a later step of
+# this job when the workflow names no Node version). Writes toolchain-ready, and when
 # true toolchain-manifest (that object, one line) and toolchain-version. Its failure is a warning
 # and toolchain-ready=false, never a change to ready or the exit: setup-node-pnpm then fails closed
 # in an unpinned repo, naming the cause. Without the read role it is not attempted, nor with
@@ -127,7 +129,7 @@ toolchain_unavailable() {
 }
 
 fetch_toolchain() {
-  local work token tgz meta name tversion compact one_object has_cooldown cooldown cooldown_line has_bootstrap bootstrap
+  local work token tgz meta name tversion compact one_object has_cooldown cooldown cooldown_line has_bootstrap bootstrap has_node node
   command -v npm > /dev/null 2>&1 || { toolchain_unavailable "npm is not on PATH"; return; }
   work="$(mktemp -d "${RUNNER_TEMP}/toolchain.XXXXXX")" || { toolchain_unavailable "could not create a scratch directory"; return; }
   token="$(AWS_MAX_ATTEMPTS=1 aws codeartifact get-authorization-token --cli-connect-timeout 5 --cli-read-timeout 30 \
@@ -176,6 +178,15 @@ fetch_toolchain() {
     has_bootstrap=true
     bootstrap="$(tar -xzOf "$tgz" package/bootstrap.json 2> /dev/null)" || bootstrap=""
   fi
+  # The vetted Node, when the release ships it (an older toolchain does not), as it is: setup-node-pnpm
+  # reads it strictly and fails on a malformed one, so it is never checked or dropped here either.
+  # One it cannot extract is written empty, which setup-node-pnpm refuses too. No output carries it:
+  # setup-node-pnpm reads it by this path in this job.
+  has_node=false node=""
+  if tar -tzf "$tgz" package/node.json > /dev/null 2>&1; then
+    has_node=true
+    node="$(tar -xzOf "$tgz" package/node.json 2> /dev/null)" || node=""
+  fi
   rm -rf "$work"
   [ -n "$compact" ] || { toolchain_unavailable "$TOOLCHAIN_PACKAGE@$tversion has no pnpm.json that is one JSON object"; return; }
   { mkdir -p "$TOOLCHAIN_DIR" && printf '%s\n' "$compact" > "$TOOLCHAIN_DIR/pnpm.json"; } \
@@ -194,6 +205,11 @@ fetch_toolchain() {
     printf '%s\n' "$bootstrap" > "$TOOLCHAIN_DIR/bootstrap.json" \
       || { rm -rf "$TOOLCHAIN_DIR"; toolchain_unavailable "could not write $TOOLCHAIN_DIR/bootstrap.json"; return; }
     echo "Unpacked $TOOLCHAIN_PACKAGE $tversion's bootstrap.json at \$RUNNER_TEMP/cloudstash-toolchain/bootstrap.json"
+  fi
+  if [ "$has_node" = true ]; then
+    printf '%s\n' "$node" > "$TOOLCHAIN_DIR/node.json" \
+      || { rm -rf "$TOOLCHAIN_DIR"; toolchain_unavailable "could not write $TOOLCHAIN_DIR/node.json"; return; }
+    echo "Unpacked $TOOLCHAIN_PACKAGE $tversion's node.json at \$RUNNER_TEMP/cloudstash-toolchain/node.json"
   fi
   echo "Unpacked $TOOLCHAIN_PACKAGE $tversion's pnpm.json at \$RUNNER_TEMP/cloudstash-toolchain/pnpm.json"
   { echo "toolchain-ready=true"; echo "toolchain-manifest=$compact"; echo "toolchain-version=$tversion"
