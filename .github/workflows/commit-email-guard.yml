@@ -1,5 +1,5 @@
 # octo-managed — reasserted by 'octo callback install commit-email-guard'; change it in octo, not here.
-# octo revision 14 — an older octo never overwrites a higher revision.
+# octo revision 25 — an older octo never overwrites a higher revision.
 #
 # DO NOT EDIT. octo writes this file from infra-checks' buildCommitEmailGuardWorkflow and
 # overwrites it in full; `infra-checks repo check` (guard-commit-email-ci) reports a copy that
@@ -12,6 +12,11 @@
 # made in the GitHub web UI. A finding fails this run and alerts the UNOYAMA estate's
 # dev-alarms channel. Merge with `octo pr merge` from now on; rewriting history is the estate's
 # decision.
+#
+# On every pull request it judges each commit the PR head holds that the default branch does not,
+# BEFORE the merge: require the "commit-email guard" check in the default branch's ruleset. A pull
+# request finding fails the check and alerts nobody: the PR shows it. The push run stays: only it
+# sees the committer GitHub stamps when it merges (the merging account's web commit email).
 #
 # It pins neither package it runs: each run reads the newest release of the shared actions and of
 # infra-checks from npm-shared and runs those, so an improvement to the guard needs no change here,
@@ -31,6 +36,7 @@ name: commit-email-guard
 on:
   push:
     branches: [main]
+  pull_request:
 
 permissions:
   contents: read
@@ -110,7 +116,7 @@ jobs:
         with:
           node-version: 26
 
-      - name: Judge the pushed commits' emails
+      - name: Judge the commits' emails
         uses: ./_ci/github-actions/actions/commit-email-guard
         timeout-minutes: 5   # installs infra-checks, judges the range, alerts
         with:
