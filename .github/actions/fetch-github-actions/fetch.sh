@@ -281,10 +281,70 @@ fail() {
   exit 0
 }
 
-# Published versions are immutable, so an exact X.Y.Z is the whole pin; anything else (a tag such
-# as latest, a range) would float.
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "version '$version' is not an exact X.Y.Z"
+# `latest` (the thin check wrappers, and VERSION in every estate repo since 2026-12-04): the newest
+# release, resolved here, once, through the one resolver every shared action uses (actions/lib/
+# resolve-latest.sh; tests/test_resolve_latest.py holds the two copies byte for byte). A rollback is
+# central: the channel moves, no repo pins. Otherwise an exact X.Y.Z, which published versions make
+# the whole pin; anything else (another tag, a range) fails.
+# >>> resolve_latest (keep in step with bootstrap/fetch-github-actions/fetch.sh)
+# Which signal names the channel's release. ONE switch, set by the registry canary
+# (.github/workflows/registry-canary-publish.yml) once it has shown what npm-shared honours:
+#   dist-tag          the package's npm `latest` dist-tag, read from the registry's own packument
+#                     (`dist-tags.latest`). A package with no `latest` tag FAILS: never a fallback to
+#                     CodeArtifact's defaultDisplayVersion, which can follow a publish to `next`. A
+#                     publish to `next` never reaches it, and moving the tag back rolls every repo back.
+#   newest-published  the newest version in status Published, by publish time; a rollback is an
+#                     Unlisted bad version or a fixed release.
+# Needs aws, curl and jq. The registry token goes from the CLI through a pipe into curl's header
+# (-H @-): never argv, a variable or a log.
+CLOUDSTASH_CHANNEL_SOURCE=dist-tag
+resolve_latest() {
+  local package="${1:-}" version="" endpoint=""
+  if [ -z "${REGISTRY_DOMAIN:-}" ] || [ -z "${REGISTRY_DOMAIN_OWNER:-}" ] || [ -z "${REGISTRY_REGION:-}" ] || [ -z "${REGISTRY_REPOSITORY:-}" ]; then
+    echo "::error::resolve_latest: REGISTRY_DOMAIN, REGISTRY_DOMAIN_OWNER, REGISTRY_REGION and REGISTRY_REPOSITORY name the registry, and one is empty" >&2
+    return 1
+  fi
+  case "$package" in
+    ''|*[!a-z0-9-]*) echo "::error::resolve_latest: '$package' is not a @cloudstashhq package name" >&2; return 1 ;;
+  esac
+  # One bounded attempt per call: a hung registry must fail the check well inside its timeout, never pass it.
+  local ca=(--cli-connect-timeout 5 --cli-read-timeout 20 --domain "$REGISTRY_DOMAIN" --domain-owner "$REGISTRY_DOMAIN_OWNER" --region "$REGISTRY_REGION")
+  case "$CLOUDSTASH_CHANNEL_SOURCE" in
+    dist-tag)
+      endpoint=$(AWS_MAX_ATTEMPTS=1 aws codeartifact get-repository-endpoint "${ca[@]}" --repository "$REGISTRY_REPOSITORY" \
+        --format npm --query repositoryEndpoint --output text 2>/dev/null) || endpoint=""
+      if [[ "$endpoint" =~ ^https://[A-Za-z0-9.-]+/[A-Za-z0-9/_.-]*$ ]]; then
+        version=$(set -o pipefail; AWS_MAX_ATTEMPTS=1 aws codeartifact get-authorization-token "${ca[@]}" --duration-seconds 900 \
+            --query authorizationToken --output text 2>/dev/null | sed 's/^/Authorization: Bearer /' |
+          curl -fsS --proto '=https' --connect-timeout 5 --max-time 20 -H @- "${endpoint%/}/@cloudstashhq%2f$package" 2>/dev/null |
+          jq -er '."dist-tags".latest | strings' 2>/dev/null) || version=""
+      fi
+      ;;
+    newest-published)
+      version=$(AWS_MAX_ATTEMPTS=1 aws codeartifact list-package-versions "${ca[@]}" --repository "$REGISTRY_REPOSITORY" \
+        --format npm --namespace cloudstashhq --package "$package" --no-paginate \
+        --status Published --sort-by PUBLISHED_TIME --max-results 1 --query 'versions[0].version' --output text 2>/dev/null) || version=""
+      ;;
+    *) echo "::error::resolve_latest: unknown channel source '$CLOUDSTASH_CHANNEL_SOURCE'" >&2; return 1 ;;
+  esac
+  if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    printf '%s\n' "$version"
+    return 0
+  fi
+  echo "::error::resolve_latest: could not read the channel's release of @cloudstashhq/$package from $REGISTRY_REPOSITORY ($CLOUDSTASH_CHANNEL_SOURCE; under dist-tag, a package with no latest tag fails)" >&2
+  return 1
+}
+# <<< resolve_latest
 [ "${CREDS_OUTCOME:-}" = success ] || fail "could not assume the registry read role"
+if [ "$version" = latest ]; then
+  # The resolver's own ::error:: is for the actions, which fail hard; here fail() words it, a warning
+  # unless the job requires the actions.
+  resolve_err="${RUNNER_TEMP}/resolve-latest.err"
+  version="$(REGISTRY_DOMAIN=cloudstash REGISTRY_DOMAIN_OWNER=168824206675 REGISTRY_REGION=us-east-2 REGISTRY_REPOSITORY=npm-shared resolve_latest github-actions 2> "$resolve_err")" ||
+    { version=latest; fail "could not resolve the newest @cloudstashhq/github-actions ($(sed -n '1s/^::error::resolve_latest: //p' "$resolve_err" 2>/dev/null))"; }
+  echo "Resolved @cloudstashhq/github-actions latest to $version"
+fi
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "version '$version' is not an exact X.Y.Z or latest"
 
 # Bounded: the announce and report jobs time out at 5 minutes, and a hung call must not reach it.
 aws codeartifact get-package-version-asset --cli-connect-timeout 5 --cli-read-timeout 30 \

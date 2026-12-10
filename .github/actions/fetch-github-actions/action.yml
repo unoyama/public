@@ -62,7 +62,7 @@ description: >-
 
 inputs:
   version:
-    description: "Exact package version, X.Y.Z; empty means the VERSION file beside this action"
+    description: "latest (the newest release, resolved once per run: the thin check wrappers and every estate repo's VERSION since 2026-12-04) or an exact X.Y.Z; empty means the VERSION file beside this action"
     default: ""
   role-arn:
     description: "A CodeArtifact role that reads npm-shared, assumed over GitHub OIDC; empty means the org's, cloudstash-artifacts-shared-read-<owner, lowercased>"
