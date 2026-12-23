@@ -1,5 +1,5 @@
 # >>> octo gitleaks >>>
-# octo revision 1 — an older octo never overwrites a higher revision.
+# octo revision 4 — an older octo never overwrites a higher revision.
 # Managed by 'octo callback install gitleaks' — shared by the local lefthook
 # hook AND the CI scan so both agree on what counts as a secret. Repo-owned
 # rules and allowlists go BELOW the end marker; pin one-off false positives
@@ -7,6 +7,23 @@
 # Pattern: octo:guide:conventions:document:secret-handling-pattern
 [extend]
 useDefault = true
+# The code-scan gate's vendored Semgrep secrets rules (octo callback install code-scan):
+# octo's older copy held two strings gitleaks' default rules flag. The current copy holds
+# neither, but the old text stays in history, which the weekly scan walks. Each entry
+# passes one rule's finding, in these files only, when its secret is exactly that rule
+# text: a real key or webhook in the same files is still flagged.
+[[allowlists]]
+description = "octo code-scan: the PGP key header regex in the vendored secrets rules (rule text, not a secret)"
+condition = "AND"
+targetRules = ["private-key"]
+paths = ['''^\.octo/code-scan/semgrep/secrets\.yml$''']
+regexes = ['''\A-{5}BEGIN PGP PRIVATE KEY BLOCK-{5}'(?:\s|\\n)+languages:(?:\s|\\n)+- regex(?:\s|\\n)+message: Something that looks like a PGP private key block is detected\.[\s\S]*(?:\s|\\n)- pattern: '-{5}BEGIN \$TYPE PRIVATE KEY-{5}\z''']
+[[allowlists]]
+description = "octo code-scan: Slack's placeholder webhook in the vendored secrets rules (rule text, not a secret)"
+condition = "AND"
+targetRules = ["slack-webhook-url"]
+paths = ['''^\.octo/code-scan/semgrep/secrets\.yml$''']
+regexes = ['''\Ahttps://hooks\.slack\.com/services/T0{8}/B0{8}/X{24}\z''']
 # <<< octo gitleaks <<<
 
 # Repo-owned rules and allowlists below this line.
