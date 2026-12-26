@@ -1,5 +1,5 @@
 # octo-managed — reasserted by 'octo callback install commit-email-guard'; change it in octo, not here.
-# octo revision 25 — an older octo never overwrites a higher revision.
+# octo revision 55 — an older octo never overwrites a higher revision.
 #
 # DO NOT EDIT. octo writes this file from infra-checks' buildCommitEmailGuardWorkflow and
 # overwrites it in full; `infra-checks repo check` (guard-commit-email-ci) reports a copy that
@@ -28,8 +28,10 @@
 #     variables` writes from the dataset (a hand edit is drift the org check reports)
 #   SLACK_BOT_TOKEN_CI (secret), SLACK_CHANNEL_ID_DEV_ALARMS: the alert, by the
 #     UNOYAMA estate's ci bot to its dev-alarms channel
-#   CLOUDSTASH_REGISTRY_READ_ROLE_ARN, CLOUDSTASH_REGISTRY_DOMAIN, CLOUDSTASH_REGISTRY_DOMAIN_OWNER, CLOUDSTASH_REGISTRY_REGION:
-#     the registry infra-checks is installed from
+#   CLOUDSTASH_REGISTRY_READ_ROLE_ARN, CLOUDSTASH_REGISTRY_DOMAIN, CLOUDSTASH_REGISTRY_REGION:
+#     the registry infra-checks is installed from. Its AWS account is written here, never
+#     a variable: a repository variable takes an org one's place with no pull request, and the
+#     account decides whose code this job runs
 #   CI_RUNNER_GITHUB_LINUX_ARM64_SMALL: GitHub-hosted, where the runner fleet is withheld (its CI_RUNNER_WHY says why)
 name: commit-email-guard
 
@@ -82,11 +84,12 @@ jobs:
           AWS_SESSION_TOKEN: ${{ steps.registry.outputs.aws-session-token }}
           AWS_REGION: ${{ vars.CLOUDSTASH_REGISTRY_REGION }}
           DOMAIN: ${{ vars.CLOUDSTASH_REGISTRY_DOMAIN }}
-          DOMAIN_OWNER: ${{ vars.CLOUDSTASH_REGISTRY_DOMAIN_OWNER }}
+          DOMAIN_OWNER: '168824206675'
         run: |
           set -uo pipefail
           unset AWS_PROFILE AWS_DEFAULT_PROFILE
           export AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null AWS_MAX_ATTEMPTS=1
+          LC_ALL=C; [[ "$DOMAIN" =~ ^[a-z][a-z0-9-]{0,48}[a-z0-9]$ && "$AWS_REGION" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]{1,2}$ ]] || { echo "::error::commit-email guard: the registry's domain or region is malformed"; exit 1; }
           newest() {
             version=$(aws codeartifact list-package-versions --cli-connect-timeout 5 --cli-read-timeout 20 \
               --domain "$DOMAIN" --domain-owner "$DOMAIN_OWNER" --repository npm-shared --format npm \
@@ -96,6 +99,7 @@ jobs:
             exit 1
           }
           package=github-actions; newest; github_actions=$version
+          [[ "$version" =~ ^([1-9][0-9]*|0\.(5[89]|[6-9][0-9]|[1-9][0-9]{2,}))\. ]] || { echo "::error::commit-email guard: the newest github-actions, $version, is before 0.58.0, the first that refuses another registry"; exit 1; }
           package=infra-checks; newest; judge=$version
           { echo "github-actions=$github_actions"; echo "infra-checks=$judge"; } >> "$GITHUB_OUTPUT"
           echo "::notice::commit-email guard: running github-actions $github_actions, and the judge at $judge"
@@ -112,6 +116,9 @@ jobs:
           toolchain: false   # the guard runs no pnpm: no manifest to fetch
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        env:   # setup-node starts no tool the repository chooses
+          YARN_IGNORE_PATH: "1"
+          COREPACK_ENABLE_PROJECT_SPEC: "0"
         timeout-minutes: 5   # Node 26
         with:
           node-version: 26
@@ -126,6 +133,6 @@ jobs:
           slack-channel: ${{ vars.SLACK_CHANNEL_ID_DEV_ALARMS }}
           role-arn: ${{ vars.CLOUDSTASH_REGISTRY_READ_ROLE_ARN }}
           domain: ${{ vars.CLOUDSTASH_REGISTRY_DOMAIN }}
-          domain-owner: ${{ vars.CLOUDSTASH_REGISTRY_DOMAIN_OWNER }}
+          domain-owner: '168824206675'
           region: ${{ vars.CLOUDSTASH_REGISTRY_REGION }}
           repository: npm-shared
